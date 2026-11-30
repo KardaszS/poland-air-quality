@@ -180,6 +180,27 @@ Two views in [`sql/ddl/002_views.sql`](sql/ddl/002_views.sql) prepare the data f
 
 The 18-hour rule drops 1,054 of 56,178 station-days (about 2%). City coverage in `city_daily` ranges from 87% of the 4,018 days in 2015–2025 (Bydgoszcz, which has no data for 2022) to over 99% (Warszawa, Łódź, Gdańsk). In Warszawa the number of stations behind the city mean changes over time (one to three), so for the ban analysis I'll use only stations with continuous data.
 
+## SQL analyses
+
+Each file in [`sql/analysis/`](sql/analysis/) answers one question, using the daily views.
+
+| File | Question | SQL technique |
+|---|---|---|
+| `01_completeness.sql` | How many hours per station and year do I have? | `GROUP BY` |
+| `02_exceedance_days.sql` | How many days per year exceed the EU daily limit? | conditional aggregation |
+| `03_city_ranking.sql` | Which cities have the worst air each year? | `RANK()` |
+| `04_yearly_trend.sql` | How does the annual mean change year to year? | `LAG()` |
+| `05_heating_season.sql` | How much worse is the heating season? | conditional averages |
+| `06_monthly_profile.sql` | What does a typical year look like? | `EXTRACT` |
+| `07_worst_days.sql` | What were the 5 worst days in each city? | top-N per group, `ROW_NUMBER()` |
+| `08_rolling_average.sql` | What was the worst week in each city? | rolling window, `ROWS BETWEEN` |
+| `09_smog_episodes.sql` | What was the longest run of exceedance days? | gaps and islands |
+| `10_pm_vs_temperature.sql` | How does PM10 depend on temperature? | binning with `FLOOR` |
+| `11_pm_vs_wind.sql` | How does PM10 depend on wind? | binning |
+| `12_weekday_pattern.sql` | Are weekends different from weekdays? | `ISODOW` |
+| `13_hourly_profile.sql` | At what time of day is PM10 highest? | hourly data |
+| `14_before_after_ban.sql` | Did PM10 fall more in Kraków and Warszawa than in control cities? | chained CTEs, pivot |
+
 ## Repository structure
 
 ```text
@@ -242,6 +263,12 @@ python -m src.load
 psql airq -f sql/ddl/002_views.sql
 ```
 
+To run an analysis:
+
+```bash
+psql airq -P pager=off -f sql/analysis/02_exceedance_days.sql
+```
+
 ## Roadmap
 
 - [x] Repo and environment setup
@@ -250,7 +277,7 @@ psql airq -f sql/ddl/002_views.sql
 - [x] Load GIOŚ data into PostgreSQL
 - [x] Load IMGW weather data
 - [x] Match weather stations to air-quality stations
-- [ ] SQL analyses (exceedance days, trends, seasons, weather)
+- [x] SQL analyses (exceedance days, trends, seasons, weather)
 - [ ] Daily load from the GIOŚ API (GitHub Actions)
 - [ ] Streamlit dashboard
 - [ ] Ban analysis: compare Kraków and Warsaw with control cities, taking weather into account
@@ -262,7 +289,15 @@ psql airq -f sql/ddl/002_views.sql
 
 ## Key findings
 
-I'll add them after Stage 1, in December 2026.
+Preliminary results from the SQL analyses (2015–2025). The ban analysis with weather adjustment comes in Stage 2.
+
+**Air quality improved everywhere.** Annual PM10 means fell in all 11 cities, from about 30 to about 20 µg/m³ in most control cities and from 45 to about 25 µg/m³ in Kraków. Kraków had 109 days over the EU daily limit in 2015 and 16–37 in 2023–2025. Year-to-year changes move together across cities (for example, a drop everywhere in 2019 and a rise in 2021), which points to weather and national factors.
+
+**Smog is a heating-season problem.** In October–March, PM10 is 1.2–1.9 times higher than in the rest of the year. In summer all cities have similar levels (17–24 µg/m³), while winter levels range from 20 µg/m³ in Gdańsk to 44 µg/m³ in Kraków. PM10 peaks in the evening (20:00–22:00), when people heat their homes, and is about 50% higher then than in the early afternoon. Sundays are the cleanest day of the week (12–17% lower than midweek), so traffic also plays a part.
+
+**Weather matters a lot.** In the heating season, PM10 averages 74 µg/m³ on calm days (wind below 1 m/s) and 19 µg/m³ at 5–6 m/s. Below −10 °C almost every second day exceeds the daily limit. The worst episode in my data was January–February 2017: Katowice exceeded the limit on 35 days in a row, as many as the EU allows in a whole year, and Kraków averaged 234 µg/m³ over its worst week.
+
+**First look at the bans.** In the heating seasons after its ban (2019–2024), PM10 in Kraków fell by 38.3% compared with 2015–2018, while in the control cities it fell by 27.6% over the same seasons, a difference of 10.7 percentage points. In Warszawa the drop after the 2023 ban (24.8%) was about the same as in the control cities (23.8%), a difference of 1.0 percentage point. These numbers don't account for weather yet, Kraków was already improving before its ban, and Warszawa has only two heating seasons after its ban, so they are a starting point for Stage 2, not a conclusion.
 
 ## Related work
 
