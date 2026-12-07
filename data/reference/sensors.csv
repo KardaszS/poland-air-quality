@@ -1,0 +1,16 @@
+sensor_id,station_code,pollutant
+995,KpBydWarszaw,PM10
+1900,LbLubObywate,PM10
+2069,LdLodzCzerni,PM10
+2087,LdLodzGdansk,PM10
+2770,MpKrakBujaka,PM10
+3764,MzWarKondrat,PM10
+3654,MzWarTolstoj,PM10
+3730,MzWarWokalna,PM10
+4024,PdBialWarsza,PM10
+14466,PkRzeszRejta,PM10
+4761,PmGdaLeczkow,PM10
+4706,PmGdaWyzwole,PM10
+5376,SlKatoKossut,PM10
+5766,WmOlsPuszkin,PM10
+6352,ZpSzczAndrze,PM10
