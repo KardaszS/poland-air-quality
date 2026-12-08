@@ -83,6 +83,15 @@ UPSERT_WEATHER_DAILY = text("""
         humidity   = EXCLUDED.humidity
 """)
 
+UPSERT_SENSOR = text("""
+    INSERT INTO sensor (sensor_id, station_code, pollutant)
+    SELECT sensor_id::int, station_code, pollutant
+    FROM stg_sensor
+    ON CONFLICT (sensor_id) DO UPDATE SET
+        station_code = EXCLUDED.station_code,
+        pollutant    = EXCLUDED.pollutant
+""")
+
 
 def load_stations(path: Path = Path("data/reference/stations.csv")) -> int:
     """Insert or update stations from stations.csv."""
@@ -180,6 +189,15 @@ def load_weather_stations(
     return result.rowcount
 
 
+def load_sensors(path: Path = Path("data/reference/sensors.csv")) -> int:
+    """Insert or update GIOŚ API sensors from sensors.csv."""
+    df = pd.read_csv(path, dtype=str)
+    with engine.begin() as conn:
+        df.to_sql("stg_sensor", conn, if_exists="replace", index=False)
+        result = conn.execute(UPSERT_SENSOR)
+        conn.execute(text("DROP TABLE stg_sensor"))
+    return result.rowcount
+
 def load_weather(path: Path = Path("data/staging/imgw_daily.parquet")) -> int:
     """Load daily IMGW weather data into weather_daily and log the run."""
     run_id = start_run("imgw_load")
@@ -214,3 +232,4 @@ if __name__ == "__main__":
     print("weather stations:", load_weather_stations())
     print("weather:", load_weather())
     print("station weather map:", load_station_weather_map())
+    print("sensors:", load_sensors())
