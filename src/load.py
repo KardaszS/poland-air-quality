@@ -1,13 +1,11 @@
-import os
 from pathlib import Path
 
 import pandas as pd
-from dotenv import load_dotenv
-from sqlalchemy import create_engine, text
-from src.mapping import build_station_weather_map
+from sqlalchemy import text
 
-load_dotenv()
-engine = create_engine(os.environ["DATABASE_URL"])
+from src.db import engine
+from src.mapping import build_station_weather_map
+from src.gios_api import fetch_all
 
 UPSERT_STATION = text("""
     INSERT INTO station (station_code, old_code, intl_code, name, city,
@@ -174,6 +172,18 @@ def load_archive(path: Path = Path("data/staging/gios_hourly.parquet")) -> int:
         finish_run(run_id, "failed", error=str(e))
         raise
     finish_run(run_id, "success", rows_loaded=n, rows_rejected=0)
+    return n
+
+def load_api(period: dict) -> int:
+    """Load recent PM10 measurements from the GIOŚ API and log the run."""
+    run_id = start_run("api_load")
+    try:
+        df = fetch_all(period)
+        n = upsert_measurements(df, source="api")
+    except Exception as e:
+        finish_run(run_id, "failed", error=str(e))
+        raise
+    finish_run(run_id, "success", rows_loaded=n)
     return n
 
 

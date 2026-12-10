@@ -2,7 +2,7 @@ import time
 
 import pandas as pd
 import requests
-from src.load import engine
+from src.db import engine
 
 API_URL = "https://api.gios.gov.pl/pjp-api/v1/rest"
 PAGE_SIZE = 500
