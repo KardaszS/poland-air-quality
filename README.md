@@ -35,7 +35,7 @@ Later I plan to add dbt warehouse layers with data-quality tests, a next-day PM1
 | Source | What it gives me | What I use it for |
 |---|---|---|
 | [GIOŚ, Główny Inspektorat Ochrony Środowiska](https://powietrze.gios.gov.pl/) | the verified yearly archive of hourly measurements and station metadata | PM10 history for 2015–2025 |
-| [GIOŚ API v1](https://api.gios.gov.pl/pjp-api/swagger-ui/) | current measurements, not verified yet | daily updates |
+| [GIOŚ API v1](https://api.gios.gov.pl/pjp-api/swagger-ui/) | hourly measurements from 2026 on, not verified yet | daily updates |
 | [IMGW-PIB, Instytut Meteorologii i Gospodarki Wodnej – Państwowy Instytut Badawczy](https://danepubliczne.imgw.pl/) | daily and hourly weather from synoptic stations | weather controls |
 
 The air-quality data come from Główny Inspektorat Ochrony Środowiska (GIOŚ). The weather data come from Instytut Meteorologii i Gospodarki Wodnej – Państwowy Instytut Badawczy (IMGW-PIB), and I processed them. I don't store raw data in this repo (see [How to run](#how-to-run)).
@@ -125,6 +125,18 @@ Things I found in the IMGW data:
 - Toruń and Gdańsk-Świbno have no daily records for 23–24 October 2024.
 - Relative humidity is capped at 100% (two days were slightly above because of rounding in the source).
 
+### Recent data from the GIOŚ API
+
+The yearly archive ends in 2025, so data from 2026 on come from the GIOŚ API (`archivalData/getDataBySensor`), which returns up to 366 days of hourly data per sensor.
+
+- I use this service rather than the "current data" one because it reports time the same way as the yearly archive: CET (UTC+1) all year, with the timestamp at the end of the hour. I checked this on a winter and a summer day in 2025, where values and timestamps match the archive exactly, so API data are loaded without any time conversion.
+- The hourly PM10 sensor of each station is listed in [`data/reference/sensors.csv`](data/reference/sensors.csv). I picked it by its measurement point code (`<station code>-PM10-1g`), because most stations also have a daily (24-hour) PM10 sensor. The loader checks this code on every run and skips a sensor whose data don't match.
+- The API station sensor list is incomplete: for Olsztyn, ul. Puszkina it doesn't show the PM10 sensors, although they work. I found the hourly one (5766) by its measurement point code.
+- Szczecin, ul. Andrzejewskiego has no hourly PM10 data since 1 October 2026. The sensor stays in the list, so data will load automatically if the measurement resumes.
+- API data are provisional. They are stored with `source = 'api'`, and when GIOŚ publishes the verified archive for 2026, it will overwrite them.
+- The API is sometimes slow, so requests are retried with growing pauses after timeouts and server errors.
+- The daily job loads the last 3 days, so a failed run is filled in by the next one. Upserts keep this free of duplicates.
+
 ### Other rules
 
 - A daily average counts only when at least 18 hourly values (75% of the day) are there. Because timestamps mark the end of the hour, I assign each hour to the day of `ts - 1 hour`, so a day covers the values stamped 01:00 to 00:00 of the next day.
@@ -163,9 +175,9 @@ The PostgreSQL schema is in [`sql/ddl/001_tables.sql`](sql/ddl/001_tables.sql).
 |---|---|---|
 | `station` | one GIOŚ station | yes, 15 stations |
 | `policy` | one city's anti-smog regulation | yes, 13 cities |
-| `measurement_hourly` | one station × pollutant × hour | yes, 1,329,333 PM10 values (2015–2025) |
+| `measurement_hourly` | one station × pollutant × hour | yes, 1,329,333 PM10 values from the archive (2015–2025) and daily updates from the API |
 | `etl_run` | one pipeline run | yes |
-| `sensor` | one API sensor | week 3 (API) |
+| `sensor` | one API sensor | yes, 15 hourly PM10 sensors |
 | `weather_station`, `weather_daily` | one IMGW station / one station × day | yes, 11 stations and 44,194 station-days (2015–2025) |
 | `station_weather_map` | one GIOŚ station mapped to a weather station | yes, 15 stations |
 
@@ -206,7 +218,7 @@ Each file in [`sql/analysis/`](sql/analysis/) answers one question, using the da
 ```text
 poland-air-quality/
 ├── data/                        # not tracked, except data/reference/
-│   ├── reference/               # stations.csv, policies.csv, weather_stations.csv
+│   ├── reference/               # stations.csv, policies.csv, weather_stations.csv, sensors.csv
 │   ├── raw/gios/<year>/         # GIOŚ yearly archives (downloaded manually)
 │   ├── raw/imgw/<year>/         # IMGW daily synoptic data
 │   ├── raw/imgw_hourly/<year>/  # IMGW hourly synoptic data (2024–2025)
@@ -217,10 +229,13 @@ poland-air-quality/
 │   ├── ddl/                     # 001_tables.sql (schema), 002_views.sql (daily views)
 │   └── analysis/                # analytical queries, one question per file
 ├── src/
+│   ├── db.py                    # database connection shared by all modules
 │   ├── gios_archive.py          # parse the GIOŚ yearly archive into Parquet
+│   ├── gios_api.py              # fetch hourly PM10 from the GIOŚ API
 │   ├── imgw.py                  # download and parse IMGW weather data into Parquet
 │   ├── mapping.py               # match GIOŚ stations to IMGW stations and compute distances
-│   └── load.py                  # load stations, policies, measurements, weather and the station mapping into PostgreSQL
+│   ├── load.py                  # load everything into PostgreSQL
+│   └── daily.py                 # daily job: load the last 3 days from the GIOŚ API
 ├── app/                         # Streamlit dashboard
 └── tests/
 ```
@@ -263,6 +278,12 @@ python -m src.load
 psql airq -f sql/ddl/002_views.sql
 ```
 
+To load the latest days from the GIOŚ API:
+
+```bash
+python -m src.daily
+```
+
 To run an analysis:
 
 ```bash
@@ -278,7 +299,8 @@ psql airq -P pager=off -f sql/analysis/02_exceedance_days.sql
 - [x] Load IMGW weather data
 - [x] Match weather stations to air-quality stations
 - [x] SQL analyses (exceedance days, trends, seasons, weather)
-- [ ] Daily load from the GIOŚ API (GitHub Actions)
+- [x] Load recent data from the GIOŚ API
+- [ ] Run the daily load automatically (GitHub Actions)
 - [ ] Streamlit dashboard
 - [ ] Ban analysis: compare Kraków and Warsaw with control cities, taking weather into account
 - [ ] Short report for non-technical readers
