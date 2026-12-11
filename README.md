@@ -23,7 +23,7 @@ flowchart LR
     A[GIOŚ yearly archive<br/>hourly PM10, 2015–2025] --> P[Python ETL<br/>pandas]
     B[GIOŚ API v1<br/>recent data] --> P
     C[IMGW<br/>daily + hourly weather] --> P
-    P --> D[(PostgreSQL)]
+    P --> D[(PostgreSQL<br/>Neon cloud)]
     D --> S[SQL analyses]
     D --> E[Streamlit dashboard]
 ```
@@ -124,6 +124,7 @@ Things I found in the IMGW data:
 - Snow depth has gaps at some stations: Olsztyn has no snow data for 2015–2016 and part of 2017, and Gdańsk-Świbno has irregular snow measurements in 2023–2025 (about half of the days missing in 2024–2025). Missing snow depth stays empty rather than being set to 0.
 - Toruń and Gdańsk-Świbno have no daily records for 23–24 October 2024.
 - Relative humidity is capped at 100% (two days were slightly above because of rounding in the source).
+- Weather data cover 2015–2025. Weather for 2026 isn't loaded yet, so `city_daily` has PM10 but empty weather columns for 2026.
 
 ### Recent data from the GIOŚ API
 
@@ -136,6 +137,8 @@ The yearly archive ends in 2025, so data from 2026 on come from the GIOŚ API (`
 - API data are provisional. They are stored with `source = 'api'`, and when GIOŚ publishes the verified archive for 2026, it will overwrite them.
 - The API is sometimes slow, so requests are retried with growing pauses after timeouts and server errors.
 - The daily job loads the last 3 days, so a failed run is filled in by the next one. Upserts keep this free of duplicates.
+- I loaded 2026 once with a date range (1 January – 11 December): 118,553 hourly values. Most stations have 98–100% of the hours. Warszawa, ul. Kondratowicza has 83%, Wokalna 94% and Tołstoja 96%, and Szczecin stops on 1 October.
+- Results are requested sorted by date, so pages don't overlap. A few duplicated hours still came back (14 out of about 118,000), and the loader keeps one value per station and hour.
 
 ### Other rules
 
@@ -175,11 +178,13 @@ The PostgreSQL schema is in [`sql/ddl/001_tables.sql`](sql/ddl/001_tables.sql).
 |---|---|---|
 | `station` | one GIOŚ station | yes, 15 stations |
 | `policy` | one city's anti-smog regulation | yes, 13 cities |
-| `measurement_hourly` | one station × pollutant × hour | yes, 1,329,333 PM10 values from the archive (2015–2025) and daily updates from the API |
+| `measurement_hourly` | one station × pollutant × hour | yes, 1,329,333 PM10 values from the archive (2015–2025) and about 118,500 from the API (2026), updated daily |
 | `etl_run` | one pipeline run | yes |
 | `sensor` | one API sensor | yes, 15 hourly PM10 sensors |
 | `weather_station`, `weather_daily` | one IMGW station / one station × day | yes, 11 stations and 44,194 station-days (2015–2025) |
 | `station_weather_map` | one GIOŚ station mapped to a weather station | yes, 15 stations |
+
+The database runs on [Neon](https://neon.com/) (free plan, 1 GB per project, Frankfurt region), so the daily job, the dashboard and my two computers all use the same data. The whole database takes about 350 MB.
 
 Measurements reference stations through a foreign key, and checks in the schema reject negative values and unknown pollutants.
 
@@ -253,6 +258,8 @@ pip install -r requirements.txt
 cp .env.example .env   # then set DATABASE_URL
 ```
 
+`DATABASE_URL` can point to a local PostgreSQL or to a cloud one, such as Neon. The code is the same.
+
 I download the raw data by hand from the [GIOŚ archive](https://powietrze.gios.gov.pl/pjp/archives): one ZIP per year (2015–2025), unpacked to `data/raw/gios/<year>/`. Some archives unpack to a folder named "Wyniki pomiarów z <year> roku" instead of just the year, so rename it to `<year>`. I only use the hourly PM10 files (`<year>_PM10_1g.xlsx`). The parsed and filtered data are saved to `data/staging/gios_hourly.parquet`.
 
 To parse the archive and build the staging file:
@@ -278,6 +285,8 @@ python -m src.load
 psql airq -f sql/ddl/002_views.sql
 ```
 
+With a cloud database, skip `createdb` and pass the connection string to `psql` instead of the database name, for example `psql "postgresql://..." -f sql/ddl/001_tables.sql`.
+
 To load the latest days from the GIOŚ API:
 
 ```bash
@@ -300,6 +309,7 @@ psql airq -P pager=off -f sql/analysis/02_exceedance_days.sql
 - [x] Match weather stations to air-quality stations
 - [x] SQL analyses (exceedance days, trends, seasons, weather)
 - [x] Load recent data from the GIOŚ API
+- [x] Move the database to the cloud (Neon)
 - [ ] Run the daily load automatically (GitHub Actions)
 - [ ] Streamlit dashboard
 - [ ] Ban analysis: compare Kraków and Warsaw with control cities, taking weather into account
