@@ -36,7 +36,9 @@ def fetch_sensor(sensor_id: int, period: dict) -> list[dict]:
     page = 0
 
     while True:
-        data = get_json(url, params={**period, "page": page, "size": PAGE_SIZE, "sort": "Data"})
+        data = get_json(
+            url, params={**period, "page": page, "size": PAGE_SIZE, "sort": "Data"}
+        )
         results.extend(data["Lista archiwalnych wyników pomiarów"])
         total_pages = data["totalPages"]
         page += 1
@@ -88,7 +90,9 @@ def fetch_all(period: dict) -> pd.DataFrame:
     measurements = measurements[measurements["value"] >= 0]
 
     n_before = len(measurements)
-    measurements = measurements.drop_duplicates(subset=["station_code", "pollutant", "ts"], keep="last")
+    measurements = measurements.drop_duplicates(
+        subset=["station_code", "pollutant", "ts"], keep="last"
+    )
     if len(measurements) < n_before:
         print(f"Dropped {n_before - len(measurements)} duplicate rows")
 

@@ -1,4 +1,5 @@
 """Daily job: load the last days of PM10 measurements from the GIOŚ API."""
+
 from src.load import load_api
 
 DAYS_BACK = 3

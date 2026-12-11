@@ -174,6 +174,7 @@ def load_archive(path: Path = Path("data/staging/gios_hourly.parquet")) -> int:
     finish_run(run_id, "success", rows_loaded=n, rows_rejected=0)
     return n
 
+
 def load_api(period: dict) -> int:
     """Load recent PM10 measurements from the GIOŚ API and log the run."""
     run_id = start_run("api_load")
@@ -207,6 +208,7 @@ def load_sensors(path: Path = Path("data/reference/sensors.csv")) -> int:
         result = conn.execute(UPSERT_SENSOR)
         conn.execute(text("DROP TABLE stg_sensor"))
     return result.rowcount
+
 
 def load_weather(path: Path = Path("data/staging/imgw_daily.parquet")) -> int:
     """Load daily IMGW weather data into weather_daily and log the run."""

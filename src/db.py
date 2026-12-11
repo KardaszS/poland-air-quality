@@ -1,4 +1,5 @@
 """Database connection shared by all modules."""
+
 import os
 
 from dotenv import load_dotenv
