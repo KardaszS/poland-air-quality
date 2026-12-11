@@ -226,4 +226,5 @@ data/*
 .ipynb_checkpoints/
 .idea/
 
-*.dump*.dump
+*.dump
+
