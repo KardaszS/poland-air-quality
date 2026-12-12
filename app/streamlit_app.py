@@ -1,4 +1,5 @@
 import pandas as pd
+import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
@@ -26,17 +27,35 @@ def load_bans() -> dict:
     return dict(zip(bans["city"], bans["effective_date"]))
 
 
+@st.cache_data(ttl=3600)
+def load_station_years() -> pd.DataFrame:
+    """Annual PM10 mean for each station, with its location."""
+    query = """
+        SELECT s.station_code, s.name, s.city, s.lat, s.lon,
+               EXTRACT(YEAR FROM d.day)::int AS year,
+               AVG(d.pm10_mean) AS pm10_mean,
+               COUNT(*) AS n_days
+        FROM pm_daily d
+        JOIN station s USING (station_code)
+        GROUP BY s.station_code, s.name, s.city, s.lat, s.lon, year
+    """
+    return pd.read_sql(query, engine)
+
+
 st.title("Poland Air Quality Monitor")
 st.write("Daily PM10 in 11 Polish cities, 2015 to today.")
 
 df = load_city_daily()
 bans = load_bans()
+station_years = load_station_years()
+
+max_year = int(df["day"].dt.year.max())
+last_day = df["day"].max().strftime("%d %b %Y")
 
 tab_city, tab_overview, tab_quality = st.tabs(["City explorer", "Overview", "Data quality"])
 
 with tab_city:
     cities = sorted(df["city"].unique(), key=lambda c: c.translate(PL_TO_ASCII))
-    max_year = int(df["day"].dt.year.max())
 
     c1, c2, c3 = st.columns([1, 2, 1])
     city = c1.selectbox("City", cities)
@@ -122,9 +141,84 @@ with tab_city:
             fig.update_layout(yaxis_title="PM10 (µg/m³)", legend=dict(orientation="h", y=1.1))
             st.plotly_chart(fig, use_container_width=True)
 
-    last_day = df["day"].max().strftime("%d %b %Y")
     st.caption(
         f"Last data: {last_day}. Data up to 2025 come from the verified GIOŚ archive. "
         "Data from 2026 come from the GIOŚ API and are provisional. "
         "Weather for 2026 isn't loaded yet."
     )
+
+with tab_overview:
+    year_col, _ = st.columns([1, 5])
+    year = year_col.selectbox("Year", list(range(max_year, 2014, -1)))
+
+    year_df = df[df["day"].dt.year == year]
+    summary = (
+        year_df.groupby("city")["pm10_mean"]
+        .agg(mean="mean", days_over=lambda s: (s > 50).sum(), n_days="count")
+        .reset_index()
+    )
+
+    if year == max_year:
+        st.caption(f"{year} isn't complete yet: data up to {last_day}.")
+
+    left, right = st.columns(2)
+
+    by_mean = summary.sort_values("mean")
+    fig_mean = px.bar(
+        by_mean,
+        x="mean",
+        y="city",
+        orientation="h",
+        text_auto=".1f",
+        labels={"mean": "Mean PM10 (µg/m³)", "city": ""},
+        title=f"Mean PM10 in {year}",
+    )
+    fig_mean.add_vline(
+        x=40,
+        line_dash="dash",
+        line_color="#E5484D",
+        annotation_text="EU annual limit",
+        annotation_position="bottom right",
+        annotation_font_color="#E5484D",
+    )
+    left.plotly_chart(fig_mean, use_container_width=True)
+
+    by_days = summary.sort_values("days_over")
+    fig_days = px.bar(
+        by_days,
+        x="days_over",
+        y="city",
+        orientation="h",
+        text_auto=True,
+        labels={"days_over": "Days over 50 µg/m³", "city": ""},
+        title=f"Days over the EU daily limit in {year}",
+    )
+    fig_days.add_vline(
+        x=35,
+        line_dash="dash",
+        line_color="#E5484D",
+        annotation_text="35 days allowed",
+        annotation_position="bottom right",
+        annotation_font_color="#E5484D",
+    )
+    right.plotly_chart(fig_days, use_container_width=True)
+
+    map_df = station_years[station_years["year"] == year]
+    fig_map = px.scatter_map(
+        map_df,
+        lat="lat",
+        lon="lon",
+        color="pm10_mean",
+        color_continuous_scale="YlOrRd",
+        range_color=(10, 50),
+        hover_name="name",
+        hover_data={"city": True, "pm10_mean": ":.1f", "n_days": True, "lat": False, "lon": False},
+        labels={"pm10_mean": "Mean PM10", "n_days": "Days with data", "city": "City"},
+        zoom=5,
+        center={"lat": 52.0, "lon": 19.3},
+        map_style="carto-darkmatter",
+        height=550,
+        title=f"Mean PM10 at each station in {year}",
+    )
+    fig_map.update_traces(marker=dict(size=14))
+    st.plotly_chart(fig_map, use_container_width=True)
