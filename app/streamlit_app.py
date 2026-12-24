@@ -9,11 +9,25 @@ st.set_page_config(page_title="Poland Air Quality Monitor", layout="wide")
 
 PL_TO_ASCII = str.maketrans("ĄĆĘŁŃÓŚŹŻąćęłńóśźż", "ACELNOSZZacelnoszz")
 
-MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+MONTHS = [
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec",
+]
 WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
 SEASONS = {True: "Heating season (Oct–Mar)", False: "Rest of the year"}
 SEASON_COLORS = {"Heating season (Oct–Mar)": "#FF8C42", "Rest of the year": "#7FB3E8"}
+
 
 @st.cache_data(ttl=3600)
 def load_city_daily() -> pd.DataFrame:
@@ -46,6 +60,7 @@ def load_station_years() -> pd.DataFrame:
     """
     return pd.read_sql(query, engine)
 
+
 @st.cache_data(ttl=86400)
 def load_hourly_profile() -> pd.DataFrame:
     """Sum and count of hourly PM10 by city, hour and season, 2015-2025."""
@@ -62,6 +77,7 @@ def load_hourly_profile() -> pd.DataFrame:
     """
     return pd.read_sql(query, engine)
 
+
 @st.cache_data(ttl=600)
 def load_runs() -> pd.DataFrame:
     """Last 10 data loads from the ETL log."""
@@ -75,13 +91,17 @@ def load_runs() -> pd.DataFrame:
     runs["started_at"] = started.dt.strftime("%d %b %Y, %H:%M")
     return runs
 
+
 def band_means(data: pd.DataFrame, column: str, width: int) -> pd.DataFrame:
     """Mean PM10 in equal-width bands of a weather variable (bands with 10+ days)."""
     valid = data.dropna(subset=[column, "pm10_mean"])
     start = (valid[column] // width * width).astype(int).rename("start")
-    bands = valid.groupby(start)["pm10_mean"].agg(mean="mean", n_days="count").reset_index()
+    bands = (
+        valid.groupby(start)["pm10_mean"].agg(mean="mean", n_days="count").reset_index()
+    )
     bands = bands[bands["n_days"] >= 10]
     return bands.assign(label=[f"{s} to {s + width}" for s in bands["start"]])
+
 
 st.title("Poland Air Quality Monitor")
 st.write("Daily PM10 in 11 Polish cities, 2015 to today.")
@@ -93,8 +113,8 @@ station_years = load_station_years()
 max_year = int(df["day"].dt.year.max())
 last_day = df["day"].max().strftime("%d %b %Y")
 
-tab_city, tab_overview, tab_patterns, tab_weather, tab_quality = st.tabs(
-    ["City explorer", "Overview", "Patterns", "Weather", "Data quality"]
+tab_overview, tab_city, tab_patterns, tab_weather, tab_policy, tab_quality = st.tabs(
+    ["Overview", "City explorer", "Patterns", "Weather", "Coal bans", "Data quality"]
 )
 
 with tab_city:
@@ -279,7 +299,9 @@ with tab_overview:
 
 with tab_patterns:
     city_col, _ = st.columns([1, 3])
-    pattern_city = city_col.selectbox("City", ["All cities"] + cities, key="pattern_city")
+    pattern_city = city_col.selectbox(
+        "City", ["All cities"] + cities, key="pattern_city"
+    )
 
     patterns = df[df["day"].dt.year <= 2025]
     if pattern_city != "All cities":
@@ -327,7 +349,9 @@ with tab_patterns:
     if pattern_city != "All cities":
         hourly = hourly[hourly["city"] == pattern_city]
 
-    by_hour = hourly.groupby(["hour", "is_heating"], as_index=False)[["total", "n"]].sum()
+    by_hour = hourly.groupby(["hour", "is_heating"], as_index=False)[
+        ["total", "n"]
+    ].sum()
     by_hour["pm10_mean"] = by_hour["total"] / by_hour["n"]
     by_hour["season"] = by_hour["is_heating"].map(SEASONS)
 
@@ -339,7 +363,11 @@ with tab_patterns:
         category_orders={"season": list(SEASON_COLORS)},
         color_discrete_map=SEASON_COLORS,
         markers=True,
-        labels={"hour": "Hour of the day (CET)", "pm10_mean": "Mean PM10 (µg/m³)", "season": ""},
+        labels={
+            "hour": "Hour of the day (CET)",
+            "pm10_mean": "Mean PM10 (µg/m³)",
+            "season": "",
+        },
         title="By hour of the day",
     )
     fig_hour.update_traces(hovertemplate="%{x}:00: %{y:.1f} µg/m³<extra></extra>")
@@ -352,7 +380,9 @@ with tab_patterns:
 
 with tab_weather:
     city_col, _ = st.columns([1, 3])
-    weather_city = city_col.selectbox("City", ["All cities"] + cities, key="weather_city")
+    weather_city = city_col.selectbox(
+        "City", ["All cities"] + cities, key="weather_city"
+    )
 
     is_heating = df["day"].dt.month.isin([10, 11, 12, 1, 2, 3])
     heating = df[is_heating & (df["day"].dt.year <= 2025)]
@@ -382,6 +412,76 @@ with tab_weather:
     st.caption(
         "Heating season (Oct–Mar), 2015–2025. The dashed line is the EU daily limit (50 µg/m³). "
         "Bands with fewer than 10 days are hidden."
+    )
+
+with tab_policy:
+    city_col, _ = st.columns([1, 3])
+    ban_city = city_col.selectbox("City with a coal ban", sorted(bans))
+    ban_season = bans[ban_city].year
+
+    month = df["day"].dt.month
+    winter = df.assign(season=df["day"].dt.year - (month < 10).astype(int))
+    winter = winter[
+        month.isin([10, 11, 12, 1, 2, 3]) & winter["season"].between(2015, 2024)
+    ]
+    city_seasons = winter.groupby(["city", "season"], as_index=False)[
+        "pm10_mean"
+    ].mean()
+
+    control_name = "Control cities (average)"
+    treated = city_seasons[city_seasons["city"] == ban_city].assign(group=ban_city)
+    control = city_seasons[~city_seasons["city"].isin(list(bans))].assign(
+        group=control_name
+    )
+    lines = (
+        pd.concat([treated, control])
+        .groupby(["group", "season"], as_index=False)["pm10_mean"]
+        .mean()
+    )
+
+    is_before = lines["season"] < ban_season
+    before = lines[is_before].groupby("group")["pm10_mean"].mean()
+    after = lines[~is_before].groupby("group")["pm10_mean"].mean()
+    change = 100 * (after / before - 1)
+
+    m1, m2, m3 = st.columns(3)
+    m1.metric(f"Change in {ban_city}", f"{change[ban_city]:.1f}%")
+    m2.metric("Change in control cities", f"{change[control_name]:.1f}%")
+    m3.metric("Difference", f"{change[ban_city] - change[control_name]:.1f} pp")
+
+    fig_ban = px.line(
+        lines,
+        x="season",
+        y="pm10_mean",
+        color="group",
+        color_discrete_map={ban_city: "#FF8C42", control_name: "#7FB3E8"},
+        markers=True,
+        labels={
+            "season": "Heating season",
+            "pm10_mean": "Mean PM10 (µg/m³)",
+            "group": "",
+        },
+        title="Mean PM10 in each heating season (Oct–Mar)",
+    )
+    fig_ban.update_traces(hovertemplate="%{y:.1f} µg/m³<extra></extra>")
+    fig_ban.add_vline(
+        x=ban_season - 0.5,
+        line_dash="dot",
+        line_color="#B0B0B0",
+        annotation_text="Coal ban",
+        annotation_font_color="#B0B0B0",
+    )
+    seasons = list(range(2015, 2025))
+    fig_ban.update_xaxes(
+        tickvals=seasons, ticktext=[f"{s}/{s - 1999}" for s in seasons]
+    )
+    fig_ban.update_yaxes(rangemode="tozero")
+    fig_ban.update_layout(legend=dict(orientation="h", y=1.1))
+    st.plotly_chart(fig_ban, use_container_width=True)
+
+    st.caption(
+        "Preliminary comparison, not adjusted for weather, so it doesn't prove that a ban worked. "
+        "Warszawa has only two full heating seasons after its ban."
     )
 
 with tab_quality:
