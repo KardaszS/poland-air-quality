@@ -1,7 +1,12 @@
+import sys
+from pathlib import Path
+
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
+
+sys.path.append(str(Path(__file__).resolve().parents[1]))
 
 from src.db import engine
 
@@ -224,7 +229,10 @@ with tab_overview:
     )
 
     if year == max_year:
-        st.caption(f"{year} isn't complete yet: data up to {last_day}.")
+        st.caption(
+            f"{year} isn't complete yet: data up to {last_day}. "
+            "Szczecin has no data since 1 October 2026."
+        )
 
     left, right = st.columns(2)
 
@@ -266,6 +274,7 @@ with tab_overview:
         annotation_position="bottom right",
         annotation_font_color="#E5484D",
     )
+    fig_days.update_traces(textangle=0)
     right.plotly_chart(fig_days, use_container_width=True)
 
     map_df = station_years[station_years["year"] == year]
