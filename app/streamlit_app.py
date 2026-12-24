@@ -75,6 +75,13 @@ def load_runs() -> pd.DataFrame:
     runs["started_at"] = started.dt.strftime("%d %b %Y, %H:%M")
     return runs
 
+def band_means(data: pd.DataFrame, column: str, width: int) -> pd.DataFrame:
+    """Mean PM10 in equal-width bands of a weather variable (bands with 10+ days)."""
+    valid = data.dropna(subset=[column, "pm10_mean"])
+    start = (valid[column] // width * width).astype(int).rename("start")
+    bands = valid.groupby(start)["pm10_mean"].agg(mean="mean", n_days="count").reset_index()
+    bands = bands[bands["n_days"] >= 10]
+    return bands.assign(label=[f"{s} to {s + width}" for s in bands["start"]])
 
 st.title("Poland Air Quality Monitor")
 st.write("Daily PM10 in 11 Polish cities, 2015 to today.")
@@ -86,8 +93,8 @@ station_years = load_station_years()
 max_year = int(df["day"].dt.year.max())
 last_day = df["day"].max().strftime("%d %b %Y")
 
-tab_city, tab_overview, tab_patterns, tab_quality = st.tabs(
-    ["City explorer", "Overview", "Patterns", "Data quality"]
+tab_city, tab_overview, tab_patterns, tab_weather, tab_quality = st.tabs(
+    ["City explorer", "Overview", "Patterns", "Weather", "Data quality"]
 )
 
 with tab_city:
@@ -342,6 +349,40 @@ with tab_patterns:
     st.plotly_chart(fig_hour, use_container_width=True)
 
     st.caption("Averages for 2015–2025, based on verified data.")
+
+with tab_weather:
+    city_col, _ = st.columns([1, 3])
+    weather_city = city_col.selectbox("City", ["All cities"] + cities, key="weather_city")
+
+    is_heating = df["day"].dt.month.isin([10, 11, 12, 1, 2, 3])
+    heating = df[is_heating & (df["day"].dt.year <= 2025)]
+    if weather_city != "All cities":
+        heating = heating[heating["city"] == weather_city]
+
+    charts = [
+        ("t_mean", 5, "By daily mean temperature", "Temperature (°C)"),
+        ("wind_mean", 1, "By daily mean wind speed", "Wind speed (m/s)"),
+    ]
+    for box, (column, width, title, axis_title) in zip(st.columns(2), charts):
+        fig_band = px.bar(
+            band_means(heating, column, width),
+            x="label",
+            y="mean",
+            text_auto=".0f",
+            custom_data=["n_days"],
+            labels={"label": axis_title, "mean": "Mean PM10 (µg/m³)"},
+            title=title,
+        )
+        fig_band.update_traces(
+            hovertemplate="%{x}: %{y:.1f} µg/m³<br>%{customdata[0]} days<extra></extra>"
+        )
+        fig_band.add_hline(y=50, line_dash="dash", line_color="#E5484D")
+        box.plotly_chart(fig_band, use_container_width=True)
+
+    st.caption(
+        "Heating season (Oct–Mar), 2015–2025. The dashed line is the EU daily limit (50 µg/m³). "
+        "Bands with fewer than 10 days are hidden."
+    )
 
 with tab_quality:
     last_date = df["day"].max()
