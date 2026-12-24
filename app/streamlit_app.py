@@ -42,6 +42,20 @@ def load_station_years() -> pd.DataFrame:
     return pd.read_sql(query, engine)
 
 
+@st.cache_data(ttl=600)
+def load_runs() -> pd.DataFrame:
+    """Last 10 data loads from the ETL log."""
+    runs = pd.read_sql(
+        "SELECT started_at, job, status, rows_loaded FROM etl_run ORDER BY run_id DESC LIMIT 10",
+        engine,
+    )
+    started = pd.to_datetime(runs["started_at"], utc=True).dt.tz_convert(
+        "Europe/Warsaw"
+    )
+    runs["started_at"] = started.dt.strftime("%d %b %Y, %H:%M")
+    return runs
+
+
 st.title("Poland Air Quality Monitor")
 st.write("Daily PM10 in 11 Polish cities, 2015 to today.")
 
@@ -52,7 +66,9 @@ station_years = load_station_years()
 max_year = int(df["day"].dt.year.max())
 last_day = df["day"].max().strftime("%d %b %Y")
 
-tab_city, tab_overview, tab_quality = st.tabs(["City explorer", "Overview", "Data quality"])
+tab_city, tab_overview, tab_quality = st.tabs(
+    ["City explorer", "Overview", "Data quality"]
+)
 
 with tab_city:
     cities = sorted(df["city"].unique(), key=lambda c: c.translate(PL_TO_ASCII))
@@ -138,7 +154,9 @@ with tab_city:
                     font=dict(color="#B0B0B0"),
                 )
 
-            fig.update_layout(yaxis_title="PM10 (µg/m³)", legend=dict(orientation="h", y=1.1))
+            fig.update_layout(
+                yaxis_title="PM10 (µg/m³)", legend=dict(orientation="h", y=1.1)
+            )
             st.plotly_chart(fig, use_container_width=True)
 
     st.caption(
@@ -212,13 +230,62 @@ with tab_overview:
         color_continuous_scale="YlOrRd",
         range_color=(10, 50),
         hover_name="name",
-        hover_data={"city": True, "pm10_mean": ":.1f", "n_days": True, "lat": False, "lon": False},
-        labels={"pm10_mean": "Mean PM10", "n_days": "Days with data", "city": "City"},
+        custom_data=["pm10_mean", "n_days"],
+        labels={"pm10_mean": "Mean PM10 (µg/m³)"},
         zoom=5,
         center={"lat": 52.0, "lon": 19.3},
         map_style="carto-darkmatter",
         height=550,
         title=f"Mean PM10 at each station in {year}",
     )
-    fig_map.update_traces(marker=dict(size=14))
+    fig_map.update_traces(
+        marker=dict(size=14),
+        hovertemplate=(
+            "<b>%{hovertext}</b><br>"
+            "Mean PM10: <b>%{customdata[0]:.1f} µg/m³</b><br>"
+            "Based on %{customdata[1]} days of data"
+            "<extra></extra>"
+        ),
+        hoverlabel=dict(font_size=14),
+    )
     st.plotly_chart(fig_map, use_container_width=True)
+
+with tab_quality:
+    last_date = df["day"].max()
+    days_in_year = {
+        y: last_date.dayofyear if y == max_year else pd.Timestamp(y, 12, 31).dayofyear
+        for y in range(2015, max_year + 1)
+    }
+
+    quality = station_years.copy()
+    quality["coverage"] = 100 * quality["n_days"] / quality["year"].map(days_in_year)
+    coverage = quality.pivot(index="name", columns="year", values="coverage").fillna(0)
+    coverage.columns = coverage.columns.astype(str)
+
+    fig_quality = px.imshow(
+        coverage,
+        text_auto=".0f",
+        color_continuous_scale="RdYlGn",
+        zmin=0,
+        zmax=100,
+        aspect="auto",
+        labels={"x": "Year", "y": "", "color": "% of days"},
+        title="Days with valid PM10 data (%)",
+        height=600,
+    )
+    fig_quality.update_xaxes(type="category")
+    st.plotly_chart(fig_quality, use_container_width=True)
+    st.caption("A day is valid when the station has at least 18 hourly values.")
+
+    st.subheader("Latest data loads")
+    st.dataframe(
+        load_runs().rename(
+            columns={
+                "started_at": "Started (Polish time)",
+                "job": "Job",
+                "status": "Status",
+                "rows_loaded": "Rows loaded",
+            }
+        ),
+        hide_index=True,
+    )
