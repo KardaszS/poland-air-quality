@@ -9,6 +9,11 @@ st.set_page_config(page_title="Poland Air Quality Monitor", layout="wide")
 
 PL_TO_ASCII = str.maketrans("ĄĆĘŁŃÓŚŹŻąćęłńóśźż", "ACELNOSZZacelnoszz")
 
+MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+
+SEASONS = {True: "Heating season (Oct–Mar)", False: "Rest of the year"}
+SEASON_COLORS = {"Heating season (Oct–Mar)": "#FF8C42", "Rest of the year": "#7FB3E8"}
 
 @st.cache_data(ttl=3600)
 def load_city_daily() -> pd.DataFrame:
@@ -41,6 +46,21 @@ def load_station_years() -> pd.DataFrame:
     """
     return pd.read_sql(query, engine)
 
+@st.cache_data(ttl=86400)
+def load_hourly_profile() -> pd.DataFrame:
+    """Sum and count of hourly PM10 by city, hour and season, 2015-2025."""
+    query = """
+        SELECT s.city,
+               EXTRACT(HOUR FROM m.ts - INTERVAL '1 hour')::int AS hour,
+               EXTRACT(MONTH FROM m.ts - INTERVAL '1 hour') IN (10, 11, 12, 1, 2, 3) AS is_heating,
+               SUM(m.value) AS total,
+               COUNT(*) AS n
+        FROM measurement_hourly m
+        JOIN station s USING (station_code)
+        WHERE m.pollutant = 'PM10' AND m.ts <= '2026-01-01'
+        GROUP BY 1, 2, 3
+    """
+    return pd.read_sql(query, engine)
 
 @st.cache_data(ttl=600)
 def load_runs() -> pd.DataFrame:
@@ -66,8 +86,8 @@ station_years = load_station_years()
 max_year = int(df["day"].dt.year.max())
 last_day = df["day"].max().strftime("%d %b %Y")
 
-tab_city, tab_overview, tab_quality = st.tabs(
-    ["City explorer", "Overview", "Data quality"]
+tab_city, tab_overview, tab_patterns, tab_quality = st.tabs(
+    ["City explorer", "Overview", "Patterns", "Data quality"]
 )
 
 with tab_city:
@@ -249,6 +269,79 @@ with tab_overview:
         hoverlabel=dict(font_size=14),
     )
     st.plotly_chart(fig_map, use_container_width=True)
+
+with tab_patterns:
+    city_col, _ = st.columns([1, 3])
+    pattern_city = city_col.selectbox("City", ["All cities"] + cities, key="pattern_city")
+
+    patterns = df[df["day"].dt.year <= 2025]
+    if pattern_city != "All cities":
+        patterns = patterns[patterns["city"] == pattern_city]
+
+    left, right = st.columns(2)
+
+    monthly = patterns.groupby(patterns["day"].dt.month)["pm10_mean"].mean()
+    fig_month = px.bar(
+        x=MONTHS,
+        y=monthly.values,
+        text_auto=".0f",
+        labels={"x": "", "y": "Mean PM10 (µg/m³)"},
+        title="By month",
+    )
+    fig_month.update_traces(hovertemplate="%{x}: %{y:.1f} µg/m³<extra></extra>")
+    left.plotly_chart(fig_month, use_container_width=True)
+
+    is_heating = patterns["day"].dt.month.isin([10, 11, 12, 1, 2, 3])
+    weekly = (
+        patterns.assign(
+            weekday=patterns["day"].dt.dayofweek,
+            season=is_heating.map(SEASONS),
+        )
+        .groupby(["weekday", "season"], as_index=False)["pm10_mean"]
+        .mean()
+    )
+    weekly["weekday"] = weekly["weekday"].map(dict(enumerate(WEEKDAYS)))
+    fig_week = px.line(
+        weekly,
+        x="weekday",
+        y="pm10_mean",
+        color="season",
+        color_discrete_map=SEASON_COLORS,
+        markers=True,
+        labels={"weekday": "", "pm10_mean": "Mean PM10 (µg/m³)", "season": ""},
+        title="By day of the week",
+    )
+    fig_week.update_yaxes(rangemode="tozero")
+    fig_week.update_layout(legend=dict(orientation="h", y=1.1))
+    fig_week.update_traces(hovertemplate="%{x}: %{y:.1f} µg/m³<extra></extra>")
+    right.plotly_chart(fig_week, use_container_width=True)
+
+    hourly = load_hourly_profile()
+    if pattern_city != "All cities":
+        hourly = hourly[hourly["city"] == pattern_city]
+
+    by_hour = hourly.groupby(["hour", "is_heating"], as_index=False)[["total", "n"]].sum()
+    by_hour["pm10_mean"] = by_hour["total"] / by_hour["n"]
+    by_hour["season"] = by_hour["is_heating"].map(SEASONS)
+
+    fig_hour = px.line(
+        by_hour,
+        x="hour",
+        y="pm10_mean",
+        color="season",
+        category_orders={"season": list(SEASON_COLORS)},
+        color_discrete_map=SEASON_COLORS,
+        markers=True,
+        labels={"hour": "Hour of the day (CET)", "pm10_mean": "Mean PM10 (µg/m³)", "season": ""},
+        title="By hour of the day",
+    )
+    fig_hour.update_traces(hovertemplate="%{x}:00: %{y:.1f} µg/m³<extra></extra>")
+    fig_hour.update_xaxes(dtick=2)
+    fig_hour.update_yaxes(rangemode="tozero")
+    fig_hour.update_layout(legend=dict(orientation="h", y=1.1))
+    st.plotly_chart(fig_hour, use_container_width=True)
+
+    st.caption("Averages for 2015–2025, based on verified data.")
 
 with tab_quality:
     last_date = df["day"].max()
