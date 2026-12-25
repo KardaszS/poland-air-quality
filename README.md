@@ -16,12 +16,40 @@ I look at PM10 dust from October to March, because that's when people heat their
 
 Along the way, I also answer simpler questions: which cities have the worst air, how many days a year go over the EU daily limit, and how smog depends on the weather.
 
+## Dashboard
+
+An interactive Streamlit app with six tabs: city rankings and a station map, a city explorer, time patterns, weather, a first look at the coal bans, and data quality. The public link is coming soon.
+
+![City rankings](docs/images/overview.png)
+
+![Daily PM10 in Kraków with the coal ban date](docs/images/city_explorer.png)
+
+![Kraków compared with control cities before and after the ban](docs/images/coal_bans.png)
+
+To run it locally:
+
+```bash
+streamlit run app/streamlit_app.py
+```
+
+## Key findings
+
+Preliminary results from the SQL analyses (2015–2025). The ban analysis with weather adjustment comes in Stage 2.
+
+**Air quality improved everywhere.** Annual PM10 means fell in all 11 cities, from about 30 to about 20 µg/m³ in most control cities and from 45 to about 25 µg/m³ in Kraków. Kraków had 109 days over the EU daily limit in 2015 and 16–37 in 2023–2025. Year-to-year changes move together across cities (for example, a drop everywhere in 2019 and a rise in 2021), which points to weather and national factors.
+
+**Smog is a heating-season problem.** In October–March, PM10 is 1.2–1.9 times higher than in the rest of the year. In summer all cities have similar levels (17–24 µg/m³), while winter levels range from 20 µg/m³ in Gdańsk to 44 µg/m³ in Kraków. PM10 peaks in the evening (20:00–22:00), when people heat their homes, and is about 50% higher then than in the early afternoon. Sundays are the cleanest day of the week (12–17% lower than midweek), so traffic also plays a part.
+
+**Weather matters a lot.** In the heating season, PM10 averages 74 µg/m³ on calm days (wind below 1 m/s) and 19 µg/m³ at 5–6 m/s. Below −10 °C almost every second day exceeds the daily limit. The worst episode in my data was January–February 2017: Katowice exceeded the limit on 35 days in a row, as many as the EU allows in a whole year, and Kraków averaged 234 µg/m³ over its worst week.
+
+**First look at the bans.** In the heating seasons after its ban (2019–2024), PM10 in Kraków fell by 38.3% compared with 2015–2018, while in the control cities it fell by 27.6% over the same seasons, a difference of 10.7 percentage points. In Warszawa the drop after the 2023 ban (24.8%) was about the same as in the control cities (23.8%), a difference of 1.0 percentage point. These numbers don't account for weather yet, Kraków was already improving before its ban, and Warszawa has only two heating seasons after its ban, so they are a starting point for Stage 2, not a conclusion.
+
 ## Architecture
 
 ```mermaid
 flowchart LR
     A[GIOŚ yearly archive<br/>hourly PM10, 2015–2025] --> P[Python ETL<br/>pandas]
-    B[GIOŚ API v1<br/>recent data] --> P
+    B[GIOŚ API v1<br/>daily, GitHub Actions] --> P
     C[IMGW<br/>daily + hourly weather] --> P
     P --> D[(PostgreSQL<br/>Neon cloud)]
     D --> S[SQL analyses]
@@ -139,6 +167,7 @@ The yearly archive ends in 2025, so data from 2026 on come from the GIOŚ API (`
 - The daily job loads the last 3 days, so a failed run is filled in by the next one. Upserts keep this free of duplicates.
 - I loaded 2026 once with a date range (1 January – 11 December): 118,553 hourly values. Most stations have 98–100% of the hours. Warszawa, ul. Kondratowicza has 83%, Wokalna 94% and Tołstoja 96%, and Szczecin stops on 1 October.
 - Results are requested sorted by date, so pages don't overlap. A few duplicated hours still came back (14 out of about 118,000), and the loader keeps one value per station and hour.
+- The job runs once a day in GitHub Actions ([`.github/workflows/daily_load.yml`](.github/workflows/daily_load.yml)). It is scheduled for 05:15 UTC, but GitHub often starts it several hours later. The 3-day window covers such delays. The database address is stored as a repository secret, not in the code.
 
 ### Other rules
 
@@ -241,13 +270,12 @@ poland-air-quality/
 │   ├── mapping.py               # match GIOŚ stations to IMGW stations and compute distances
 │   ├── load.py                  # load everything into PostgreSQL
 │   └── daily.py                 # daily job: load the last 3 days from the GIOŚ API
+├── .github/workflows/           # daily_load.yml (daily GIOŚ load)
 ├── app/                         # Streamlit dashboard
 └── tests/
 ```
 
 ## How to run
-
-I'll fill in this section as I build the pipeline.
 
 ```bash
 git clone https://github.com/KardaszS/poland-air-quality.git
@@ -310,26 +338,15 @@ psql airq -P pager=off -f sql/analysis/02_exceedance_days.sql
 - [x] SQL analyses (exceedance days, trends, seasons, weather)
 - [x] Load recent data from the GIOŚ API
 - [x] Move the database to the cloud (Neon)
-- [ ] Run the daily load automatically (GitHub Actions)
-- [ ] Streamlit dashboard
+- [x] Run the daily load automatically (GitHub Actions)
+- [x] Streamlit dashboard
+- [ ] Public link to the dashboard
 - [ ] Ban analysis: compare Kraków and Warsaw with control cities, taking weather into account
 - [ ] Short report for non-technical readers
 - [ ] dbt warehouse layers and data-quality tests
 - [ ] Next-day PM10 forecast
 - [ ] Deployment on Google Cloud
 - [ ] LLM assistant (questions in plain language → SQL)
-
-## Key findings
-
-Preliminary results from the SQL analyses (2015–2025). The ban analysis with weather adjustment comes in Stage 2.
-
-**Air quality improved everywhere.** Annual PM10 means fell in all 11 cities, from about 30 to about 20 µg/m³ in most control cities and from 45 to about 25 µg/m³ in Kraków. Kraków had 109 days over the EU daily limit in 2015 and 16–37 in 2023–2025. Year-to-year changes move together across cities (for example, a drop everywhere in 2019 and a rise in 2021), which points to weather and national factors.
-
-**Smog is a heating-season problem.** In October–March, PM10 is 1.2–1.9 times higher than in the rest of the year. In summer all cities have similar levels (17–24 µg/m³), while winter levels range from 20 µg/m³ in Gdańsk to 44 µg/m³ in Kraków. PM10 peaks in the evening (20:00–22:00), when people heat their homes, and is about 50% higher then than in the early afternoon. Sundays are the cleanest day of the week (12–17% lower than midweek), so traffic also plays a part.
-
-**Weather matters a lot.** In the heating season, PM10 averages 74 µg/m³ on calm days (wind below 1 m/s) and 19 µg/m³ at 5–6 m/s. Below −10 °C almost every second day exceeds the daily limit. The worst episode in my data was January–February 2017: Katowice exceeded the limit on 35 days in a row, as many as the EU allows in a whole year, and Kraków averaged 234 µg/m³ over its worst week.
-
-**First look at the bans.** In the heating seasons after its ban (2019–2024), PM10 in Kraków fell by 38.3% compared with 2015–2018, while in the control cities it fell by 27.6% over the same seasons, a difference of 10.7 percentage points. In Warszawa the drop after the 2023 ban (24.8%) was about the same as in the control cities (23.8%), a difference of 1.0 percentage point. These numbers don't account for weather yet, Kraków was already improving before its ban, and Warszawa has only two heating seasons after its ban, so they are a starting point for Stage 2, not a conclusion.
 
 ## Related work
 
