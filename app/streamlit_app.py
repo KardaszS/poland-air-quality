@@ -209,7 +209,7 @@ with tab_city:
             fig.update_layout(
                 yaxis_title="PM10 (µg/m³)", legend=dict(orientation="h", y=1.1)
             )
-            st.plotly_chart(fig, use_container_width=True)
+            st.plotly_chart(fig, width="stretch")
 
     st.caption(
         f"Last data: {last_day}. Data up to 2025 come from the verified GIOŚ archive. "
@@ -254,7 +254,7 @@ with tab_overview:
         annotation_position="bottom right",
         annotation_font_color="#E5484D",
     )
-    left.plotly_chart(fig_mean, use_container_width=True)
+    left.plotly_chart(fig_mean, width="stretch")
 
     by_days = summary.sort_values("days_over")
     fig_days = px.bar(
@@ -275,7 +275,7 @@ with tab_overview:
         annotation_font_color="#E5484D",
     )
     fig_days.update_traces(textangle=0)
-    right.plotly_chart(fig_days, use_container_width=True)
+    right.plotly_chart(fig_days, width="stretch")
 
     map_df = station_years[station_years["year"] == year]
     fig_map = px.scatter_map(
@@ -304,7 +304,7 @@ with tab_overview:
         ),
         hoverlabel=dict(font_size=14),
     )
-    st.plotly_chart(fig_map, use_container_width=True)
+    st.plotly_chart(fig_map, width="stretch")
 
 with tab_patterns:
     city_col, _ = st.columns([1, 3])
@@ -327,12 +327,12 @@ with tab_patterns:
         title="By month",
     )
     fig_month.update_traces(hovertemplate="%{x}: %{y:.1f} µg/m³<extra></extra>")
-    left.plotly_chart(fig_month, use_container_width=True)
+    left.plotly_chart(fig_month, width="stretch")
 
     is_heating = patterns["day"].dt.month.isin([10, 11, 12, 1, 2, 3])
     weekly = (
         patterns.assign(
-            weekday=patterns["day"].dt.dayofweek,
+            weekday=patterns["day"].dt.day_of_week,
             season=is_heating.map(SEASONS),
         )
         .groupby(["weekday", "season"], as_index=False)["pm10_mean"]
@@ -352,7 +352,7 @@ with tab_patterns:
     fig_week.update_yaxes(rangemode="tozero")
     fig_week.update_layout(legend=dict(orientation="h", y=1.1))
     fig_week.update_traces(hovertemplate="%{x}: %{y:.1f} µg/m³<extra></extra>")
-    right.plotly_chart(fig_week, use_container_width=True)
+    right.plotly_chart(fig_week, width="stretch")
 
     hourly = load_hourly_profile()
     if pattern_city != "All cities":
@@ -383,7 +383,7 @@ with tab_patterns:
     fig_hour.update_xaxes(dtick=2)
     fig_hour.update_yaxes(rangemode="tozero")
     fig_hour.update_layout(legend=dict(orientation="h", y=1.1))
-    st.plotly_chart(fig_hour, use_container_width=True)
+    st.plotly_chart(fig_hour, width="stretch")
 
     st.caption("Averages for 2015–2025, based on verified data.")
 
@@ -416,7 +416,7 @@ with tab_weather:
             hovertemplate="%{x}: %{y:.1f} µg/m³<br>%{customdata[0]} days<extra></extra>"
         )
         fig_band.add_hline(y=50, line_dash="dash", line_color="#E5484D")
-        box.plotly_chart(fig_band, use_container_width=True)
+        box.plotly_chart(fig_band, width="stretch")
 
     st.caption(
         "Heating season (Oct–Mar), 2015–2025. The dashed line is the EU daily limit (50 µg/m³). "
@@ -486,7 +486,7 @@ with tab_policy:
     )
     fig_ban.update_yaxes(rangemode="tozero")
     fig_ban.update_layout(legend=dict(orientation="h", y=1.1))
-    st.plotly_chart(fig_ban, use_container_width=True)
+    st.plotly_chart(fig_ban, width="stretch")
 
     st.caption(
         "Preliminary comparison, not adjusted for weather, so it doesn't prove that a ban worked. "
@@ -496,7 +496,7 @@ with tab_policy:
 with tab_quality:
     last_date = df["day"].max()
     days_in_year = {
-        y: last_date.dayofyear if y == max_year else pd.Timestamp(y, 12, 31).dayofyear
+        y: last_date.day_of_year if y == max_year else pd.Timestamp(y, 12, 31).day_of_year
         for y in range(2015, max_year + 1)
     }
 
@@ -517,7 +517,7 @@ with tab_quality:
         height=600,
     )
     fig_quality.update_xaxes(type="category")
-    st.plotly_chart(fig_quality, use_container_width=True)
+    st.plotly_chart(fig_quality, width="stretch")
     st.caption("A day is valid when the station has at least 18 hourly values.")
 
     st.subheader("Latest data loads")
