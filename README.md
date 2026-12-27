@@ -1,5 +1,7 @@
 # Poland Air Quality Monitor
 
+[![Tests](https://github.com/KardaszS/poland-air-quality/actions/workflows/tests.yml/badge.svg)](https://github.com/KardaszS/poland-air-quality/actions/workflows/tests.yml)
+
 Did coal bans clean the air? This is my end-to-end data project on air quality in Polish cities.
 
 > Work in progress. I'm building Stage 1 (data pipeline, SQL analysis, dashboard) in November and December 2026. See the [Roadmap](#roadmap).
@@ -272,9 +274,9 @@ poland-air-quality/
 │   ├── mapping.py               # match GIOŚ stations to IMGW stations and compute distances
 │   ├── load.py                  # load everything into PostgreSQL
 │   └── daily.py                 # daily job: load the last 3 days from the GIOŚ API
-├── .github/workflows/           # daily_load.yml (daily GIOŚ load)
+├── .github/workflows/           # daily_load.yml (daily GIOŚ load), tests.yml (tests on every push)
 ├── app/                         # Streamlit dashboard
-└── tests/
+└── tests/                       # pytest tests for parsing, weather status, distances and the API client
 ```
 
 ## How to run
@@ -327,6 +329,12 @@ To run an analysis:
 
 ```bash
 psql airq -P pager=off -f sql/analysis/02_exceedance_days.sql
+```
+
+To run the tests:
+
+```bash
+python -m pytest
 ```
 
 ## Roadmap
