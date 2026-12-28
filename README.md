@@ -22,6 +22,8 @@ Along the way, I also answer simpler questions: which cities have the worst air,
 
 **[Open the live dashboard](https://poland-air-quality.streamlit.app)** (it may take a moment to wake up)
 
+**[Read the short report (PDF)](docs/report.pdf)**
+
 An interactive Streamlit app with six tabs: city rankings and a station map, a city explorer, time patterns, weather, a first look at the coal bans, and data quality.
 
 ![City rankings](docs/images/overview.png)
@@ -352,7 +354,7 @@ python -m pytest
 - [x] Streamlit dashboard
 - [x] Public link to the dashboard
 - [ ] Ban analysis: compare Kraków and Warsaw with control cities, taking weather into account
-- [ ] Short report for non-technical readers
+- [x] Short report for non-technical readers
 - [ ] dbt warehouse layers and data-quality tests
 - [ ] Next-day PM10 forecast
 - [ ] Deployment on Google Cloud
